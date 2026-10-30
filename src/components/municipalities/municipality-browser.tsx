@@ -179,7 +179,7 @@ export function MunicipalityBrowser({ initialQuery = '' }: MunicipalityBrowserPr
       link.click()
       link.remove()
       URL.revokeObjectURL(url)
-      setExportMessage('CSV wurde erstellt. Falls kein Download startet, blockiert der Browser Downloads.')
+      setExportMessage('CSV erstellt (max. 5.000 Einträge pro Export). Falls kein Download startet, blockiert der Browser Downloads.')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'CSV-Export konnte nicht erstellt werden.')
     } finally {

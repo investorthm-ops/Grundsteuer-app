@@ -75,7 +75,6 @@ export const pricingPlans: PricingPlan[] = [
       'Alles aus Solo',
       'Renditeauswirkungs-Rechner',
       'Unbegrenzte Watchlist',
-      'PDF-Reports für Mandantengespräche',
     ],
     recommended: true,
     cta: {
