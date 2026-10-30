@@ -52,7 +52,7 @@ export const pricingPlans: PricingPlan[] = [
     yearlyMonthlyEffective: 41,
     yearlyDiscountNote: '2 Monate gratis',
     features: [
-      'Bundesweite Hebesatz-Suche (Grundsteuer A, B, Gewerbe)',
+      'Hebesatz-Suche (Grundsteuer A, B, Gewerbe, verfügbare Gemeinden)',
       'Vergleich und Benchmarking mehrerer Kommunen',
       'CSV-/Excel-Export für Auswertungen',
       'Watchlist für bis zu 10 Gemeinden',

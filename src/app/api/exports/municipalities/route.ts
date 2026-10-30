@@ -82,22 +82,45 @@ export async function GET(request: NextRequest) {
   }
 
   const { bundesland, q } = parsed.data
-  let query = supabase
+
+  let countQuery = supabase
     .from('municipalities')
-    .select('*')
-    .order('bundesland', { ascending: true })
-    .order('name', { ascending: true })
-    .limit(EXPORT_LIMIT)
+    .select('*', { count: 'exact', head: true })
+  if (bundesland) countQuery = countQuery.eq('bundesland', bundesland)
+  if (q) countQuery = countQuery.ilike('name', `%${q}%`)
 
-  if (bundesland) query = query.eq('bundesland', bundesland)
-  if (q) query = query.ilike('name', `%${q}%`)
-
-  const { data, error } = await query
-  if (error) {
+  const { count: totalCount, error: countError } = await countQuery
+  if (countError) {
     return NextResponse.json({ error: 'Database error' }, { status: 500 })
   }
+  const total = totalCount ?? 0
 
-  const csv = `\uFEFF${toCsv((data ?? []) as Municipality[])}`
+  const pageSize = 1000
+  const rows: Municipality[] = []
+  for (let offset = 0; rows.length < Math.min(total, EXPORT_LIMIT); offset += pageSize) {
+    let dataQuery = supabase
+      .from('municipalities')
+      .select('*')
+      .order('bundesland', { ascending: true })
+      .order('name', { ascending: true })
+      .range(offset, offset + pageSize - 1)
+    if (bundesland) dataQuery = dataQuery.eq('bundesland', bundesland)
+    if (q) dataQuery = dataQuery.ilike('name', `%${q}%`)
+
+    const { data, error } = await dataQuery
+    if (error) {
+      return NextResponse.json({ error: 'Database error' }, { status: 500 })
+    }
+    const page = (data ?? []) as Municipality[]
+    if (page.length === 0) break
+    rows.push(...page)
+    if (page.length < pageSize) break
+  }
+
+  const exported = rows.slice(0, EXPORT_LIMIT)
+  const truncated = exported.length < total
+
+  const csv = `﻿${toCsv(exported)}`
   const date = new Date().toISOString().slice(0, 10)
 
   return new NextResponse(csv, {
@@ -105,6 +128,9 @@ export async function GET(request: NextRequest) {
       'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': `attachment; filename="grundsteuer-monitor-export-${date}.csv"`,
       'Cache-Control': 'no-store',
+      'X-Total-Count': String(total),
+      'X-Exported-Count': String(exported.length),
+      'X-Truncated': String(truncated),
     },
   })
 }

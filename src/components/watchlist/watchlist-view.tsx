@@ -110,7 +110,7 @@ export function WatchlistView() {
           <p className="mt-1 text-2xl font-semibold">{notableCount}</p>
         </div>
         <div className="rounded-lg border bg-white p-4">
-          <p className="text-sm text-zinc-500">Alert-Schwelle</p>
+          <p className="text-sm text-zinc-500">Änderungsschwelle</p>
           <p className="mt-1 text-2xl font-semibold">100</p>
         </div>
       </section>

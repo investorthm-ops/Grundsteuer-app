@@ -162,11 +162,25 @@ export function MunicipalityBrowser({ initialQuery = '' }: MunicipalityBrowserPr
     setError(null)
     setExportMessage(null)
 
+    if (total > 5000) {
+      const proceed = window.confirm(
+        `Der aktuelle Filter umfasst ${total} Einträge. Es werden nur die ersten 5.000 exportiert. Fortfahren?`
+      )
+      if (!proceed) {
+        setIsExporting(false)
+        return
+      }
+    }
+
     try {
       const response = await fetch(exportUrl)
       if (!response.ok) {
         throw new Error('CSV-Export konnte nicht erstellt werden.')
       }
+
+      const truncated = response.headers.get('X-Truncated') === 'true'
+      const totalHeader = response.headers.get('X-Total-Count')
+      const exportedHeader = response.headers.get('X-Exported-Count')
 
       const blob = await response.blob()
       const url = URL.createObjectURL(blob)
@@ -179,7 +193,11 @@ export function MunicipalityBrowser({ initialQuery = '' }: MunicipalityBrowserPr
       link.click()
       link.remove()
       URL.revokeObjectURL(url)
-      setExportMessage('CSV erstellt (max. 5.000 Einträge pro Export). Falls kein Download startet, blockiert der Browser Downloads.')
+      if (truncated && totalHeader && exportedHeader) {
+        setExportMessage(`CSV erstellt: ${exportedHeader} von ${totalHeader} Einträgen exportiert (Limit 5.000). Falls kein Download startet, blockiert der Browser Downloads.`)
+      } else {
+        setExportMessage('CSV erstellt. Falls kein Download startet, blockiert der Browser Downloads.')
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'CSV-Export konnte nicht erstellt werden.')
     } finally {
