@@ -55,7 +55,7 @@ export const pricingPlans: PricingPlan[] = [
       'Hebesatz-Suche (Grundsteuer A, B, Gewerbe, verfügbare Gemeinden)',
       'Vergleich und Benchmarking mehrerer Kommunen',
       'CSV-/Excel-Export für Auswertungen',
-      'Watchlist für bis zu 10 Gemeinden',
+      'Watchlist zum Beobachten relevanter Gemeinden',
     ],
     recommended: false,
     cta: {
@@ -74,7 +74,6 @@ export const pricingPlans: PricingPlan[] = [
     features: [
       'Alles aus Solo',
       'Renditeauswirkungs-Rechner',
-      'Unbegrenzte Watchlist',
     ],
     recommended: true,
     cta: {
