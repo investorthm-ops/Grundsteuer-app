@@ -14,6 +14,7 @@ import argparse
 import os
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 import httpx
@@ -268,13 +269,99 @@ def build_update_rows(
     return rows, matched_names, unmatched_names
 
 
-def stage_to_import_pipeline(rows: list):
+BDST_PAGE = "https://www.steuerzahler-hessen.de/service-leistungen/kommunalsteuern/"
+BDST_JAHR = IHK_DATENSTAND[:4]
+_BDST_NUM = re.compile(r"^-?\d{1,3}(\.\d{3})+(,\d+)?$|^-?\d+(,\d+)?$")
+
+
+def fetch_bdst_hebesaetze() -> tuple[dict[str, float], str]:
+    """Grundsteuer-B-Liste des Bundes der Steuerzahler Hessen (PDF, alphabetisch) als {Name: Hebesatz}.
+
+    Der BdSt ersetzt Listen gelegentlich durch korrigierte Fassungen ("..._neu.pdf"),
+    deshalb wird der aktuelle Link von der Übersichtsseite gelesen.
+    """
+    import io
+    import pdfplumber
+
+    headers = {"User-Agent": "Mozilla/5.0 (GrundsteuerMonitor)"}
+    page = httpx.get(BDST_PAGE, headers=headers, follow_redirects=True, timeout=30)
+    page.raise_for_status()
+    links = sorted(set(re.findall(
+        rf'href="([^"]*/{BDST_JAHR}/[^"]*Grundsteuer_B_{BDST_JAHR}_alphabetisch[^"]*\.pdf)"', page.text
+    )))
+    if not links:
+        raise RuntimeError(f"BdSt-Liste Grundsteuer B {BDST_JAHR} nicht gefunden auf {BDST_PAGE}")
+    link = next((l for l in links if "_neu" in l), links[-1])
+    url = httpx.URL(BDST_PAGE).join(link)
+    pdf_resp = httpx.get(url, headers=headers, follow_redirects=True, timeout=60)
+    pdf_resp.raise_for_status()
+
+    result: dict[str, float] = {}
+    with pdfplumber.open(io.BytesIO(pdf_resp.content)) as pdf:
+        for pdf_page in pdf.pages:
+            for line in (pdf_page.extract_text() or "").splitlines():
+                toks = line.split()
+                idx = next((i for i, t in enumerate(toks) if _BDST_NUM.match(t)), None)
+                if idx:  # erste Zahl = Hebesatz; None/0 = Kopf- oder Leerzeile
+                    result[" ".join(toks[:idx])] = float(toks[idx].replace(".", "").replace(",", "."))
+    if len(result) < 300:  # Hessen hat ~420 Gemeinden; weniger heißt: Format geändert
+        raise RuntimeError(f"BdSt-Liste unplausibel: nur {len(result)} Gemeinden gelesen ({url})")
+    return result, str(url)
+
+
+def _bdst_key(name: str) -> str:
+    s = unicodedata.normalize("NFKD", name.split(",")[0]).encode("ascii", "ignore").decode().lower()
+    s = s.replace("bad ", "bd").replace("bd ", "bd")
+    return re.sub(r"[^a-z0-9]", "", s)
+
+
+def find_bdst(bdst: dict[str, float], name: str) -> float | None:
+    """Hebesatz zu einem DB-Namen. Der BdSt kürzt lange Namen ("Bd Soden-Salmstr"),
+    daher ersatzweise der längste gemeinsame Namensanfang (mind. 6 Zeichen, eindeutig)."""
+    key = _bdst_key(name)
+    hits = [n for n in bdst if _bdst_key(n) == key]
+    if hits:
+        return bdst[hits[0]] if len(hits) == 1 else None
+
+    def common(a: str, b: str) -> int:
+        n = 0
+        while n < min(len(a), len(b)) and a[n] == b[n]:
+            n += 1
+        return n
+
+    scored = sorted(((common(key, _bdst_key(n)), n) for n in bdst), reverse=True)
+    if scored and scored[0][0] >= 6 and (len(scored) == 1 or scored[0][0] > scored[1][0]):
+        return bdst[scored[0][1]]
+    return None
+
+
+def unbestaetigte_zeilen(rows: list[dict], bdst: dict[str, float]) -> dict[str, str]:
+    """{Gemeinde: Grund} für Zeilen, deren Grundsteuer B der BdSt nicht bestätigt (Toleranz < 1 Punkt)."""
+    result = {}
+    for row in rows:
+        wert = find_bdst(bdst, row["name"])
+        if wert is None:
+            result[row["name"]] = "in der BdSt-Liste nicht eindeutig zuzuordnen"
+        elif abs(wert - float(row["hebesatz_b"])) >= 1:
+            result[row["name"]] = f"BdSt Hessen nennt {wert:g}, IHK {float(row['hebesatz_b']):g}"
+    return result
+
+
+def stage_to_import_pipeline(rows: list, unbestaetigt: dict[str, str]):
     existing = fetch_existing_municipalities()
     staging_rows = build_staging_rows(
         rows,
         existing,
         warning="Automatischer IHK-Scraper: vor Produktivuebernahme im Adminbereich freigeben.",
     )
+    # Nicht vom BdSt bestätigte Werte nicht zur Freigabe anbieten (Admin kann nur ganze Läufe freigeben).
+    for row in staging_rows:
+        grund = unbestaetigt.get(row["name"])
+        if grund and row["status"] != "error":
+            row["status"] = "skipped"
+            row["warnings"].append(
+                f"Nicht freigegeben: {grund}. Vor Übernahme Satzung der Gemeinde prüfen."
+            )
     run_id, errors = stage_import_run(
         SUPABASE_URL,
         SUPABASE_SERVICE_KEY,
@@ -338,16 +425,25 @@ def main():
         print("Keine zu aktualisierenden Gemeinden")
         sys.exit(0)
 
-    # 5. Schreiben
+    # 5. Gegenprüfung mit dem Bund der Steuerzahler Hessen (IHK-Liste enthält Fehler)
+    print("5. Abgleich mit BdSt Hessen...")
+    bdst, bdst_url = fetch_bdst_hebesaetze()
+    unbestaetigt = unbestaetigte_zeilen(rows, bdst)
+    print(f"   {len(bdst)} Gemeinden aus {bdst_url}")
+    print(f"   {len(rows) - len(unbestaetigt)} bestaetigt, {len(unbestaetigt)} nicht bestaetigt (werden uebersprungen)")
+    for name, grund in list(unbestaetigt.items())[:20]:
+        print(f"     - {name}: {grund}")
+
+    # 6. Schreiben
     if args.dry_run:
-        print(f"\n5. DRY RUN: {len(rows)} Zeilen wuerden geschrieben")
+        print(f"\n6. DRY RUN: {len(rows)} Zeilen wuerden geschrieben, davon {len(unbestaetigt)} uebersprungen")
         for r in rows[:5]:
             print(f"   {r['name']}: B={r['hebesatz_b']}")
         if len(rows) > 5:
             print(f"   ... und {len(rows)-5} weitere")
     else:
-        print(f"\n5. Importlauf vormerken ({len(rows)} Zeilen)...")
-        written, errors = stage_to_import_pipeline(rows)
+        print(f"\n6. Importlauf vormerken ({len(rows)} Zeilen)...")
+        written, errors = stage_to_import_pipeline(rows, unbestaetigt)
         print(f"\nFertig: {written} Zeilen vorgemerkt, {errors} Fehler")
 
     print("Done")

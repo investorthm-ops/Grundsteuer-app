@@ -186,7 +186,7 @@ def stage_import_run(
         "conflict_rows": sum(1 for row in staging_rows if row["status"] == "conflict"),
         "new_rows": sum(1 for row in staging_rows if row["action"] == "create" and row["status"] != "error"),
         "update_rows": sum(1 for row in staging_rows if row["action"] == "update" and row["status"] != "error"),
-        "skipped_rows": sum(1 for row in staging_rows if row["action"] == "skip"),
+        "skipped_rows": sum(1 for row in staging_rows if row["action"] == "skip" or row["status"] == "skipped"),
     }
 
     headers = supabase_headers(service_key)
