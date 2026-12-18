@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Scraper fuer IHK Hessen Grundsteuer B Hebesaetze 2025.
+Scraper fuer IHK Hessen Grundsteuer B Hebesaetze 2026.
 Liest die HTML-Tabelle von der IHK Gießen-Friedberg-Seite
 und schreibt die aktualisierten Grundsteuer B-Werte per 
 Upsert in die Supabase-Datenbank.
@@ -26,10 +26,11 @@ from import_staging import (
 
 IHK_URL = (
     "https://www.ihk.de/giessen-friedberg/geschaeftsbereiche/recht-und-steuern/"
-    "steuern/hebesatz-2025-6494554"
+    "steuern/hebesatz-2025-7031788"
 )
 SUPABASE_URL = ""
 SUPABASE_SERVICE_KEY = ""
+IHK_DATENSTAND = "2026-01-01"  # Tabelle gilt "ab 01.01.2026"
 BATCH_SIZE = 500
 FETCH_PAGE_SIZE = 1000
 
@@ -97,7 +98,7 @@ def parse_table(html: str) -> list[dict]:
     current_kreis = None
     for row in rows[1:]:  # Skip header row
         cells = row.find_all("td")
-        if len(cells) < 4:
+        if len(cells) < 3:
             continue
 
         # Section headers (Landkreis-Überschrift) haben <strong> in erster Zelle
@@ -110,20 +111,15 @@ def parse_table(html: str) -> list[dict]:
         if not name:
             continue
 
-        alter_raw = cells[1].get_text(strip=True)
-        empfehlung_raw = cells[2].get_text(strip=True)
-        neuer_raw = cells[3].get_text(strip=True)
-
-        neuer = parse_rate(neuer_raw)
-        alter = parse_rate(alter_raw)
-        empfehlung = parse_rate(empfehlung_raw)
+        # Spalten: Name | Grundsteuer B ab 01.01.2026 | Gewerbesteuer (hier unbenutzt)
+        hebesatz_b = parse_rate(cells[1].get_text(strip=True))
+        if hebesatz_b is None:
+            continue  # Zeile ohne Wert (z. B. Amöneburg) nicht importieren
 
         results.append({
             "name": name,
             "kreis": current_kreis,
-            "hebesatz_b": neuer,
-            "hebesatz_b_alt": alter,
-            "hebesatz_b_empfehlung": empfehlung,
+            "hebesatz_b": hebesatz_b,
         })
 
     return results
@@ -221,7 +217,6 @@ def build_update_rows(
     skipped_datenstand = 0
 
     existing_keys = {name: data for name, data in existing.items()}
-    IHK_DATENSTAND = "2025-06-30"
 
     for entry in scraped:
         name_raw = entry["name"]
@@ -261,7 +256,7 @@ def build_update_rows(
                 "hebesatz_b": entry["hebesatz_b"],
                 "datenstand": IHK_DATENSTAND,
                 "quellenstatus": "bestaetigt",
-                "quellenname": "IHK Gießen-Friedberg, Hebesätze 2025",
+                "quellenname": "IHK Gießen-Friedberg, Hebesätze 2026",
                 "quellen_url": IHK_URL,
             })
         else:
@@ -283,9 +278,9 @@ def stage_to_import_pipeline(rows: list):
     run_id, errors = stage_import_run(
         SUPABASE_URL,
         SUPABASE_SERVICE_KEY,
-        "IHK Gießen-Friedberg, Hebesätze 2025",
+        "IHK Gießen-Friedberg, Hebesätze 2026",
         IHK_URL,
-        "2025-06-30",
+        IHK_DATENSTAND,
         staging_rows,
     )
     if run_id:
@@ -305,7 +300,7 @@ def main():
 
     load_env()
 
-    print("IHK Hessen Scraper - Grundsteuer B 2025")
+    print("IHK Hessen Scraper - Grundsteuer B 2026")
     print()
 
     # 1. HTML holen
