@@ -331,7 +331,10 @@ export function ImportManager() {
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button onClick={requestApproval} disabled={isLoading || approvableRows.length === 0}>
+                  <Button
+                    onClick={requestApproval}
+                    disabled={isLoading || approvableRows.length === 0 || detail.run.status === 'discarded'}
+                  >
                     <CheckCircle2 className="mr-2 h-4 w-4" aria-hidden="true" />
                     {'Pr\u00fcfbare Zeilen freigeben'}
                   </Button>
