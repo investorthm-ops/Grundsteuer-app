@@ -1,4 +1,5 @@
 import math
+import re
 from typing import Any
 
 import httpx
@@ -52,6 +53,22 @@ def fetch_existing_municipalities(
     return result
 
 
+def _name_key(name: str) -> str:
+    # "Marburg, Universitätsstadt" -> "marburg"; "Bad Homburg v.d.Höhe" == "Bad Homburg v. d. Höhe"
+    return re.sub(r"\s+", "", name.split(",")[0]).casefold()
+
+
+def find_existing(existing: dict[str, dict[str, Any]], name: str | None) -> dict[str, Any] | None:
+    """Exakter Name zuerst, sonst Name ohne Zusatz nach dem Komma (nur bei eindeutigem Treffer)."""
+    if not name:
+        return None
+    if name in existing:
+        return existing[name]
+    key = _name_key(name)
+    hits = [row for db_name, row in existing.items() if _name_key(db_name) == key]
+    return hits[0] if len(hits) == 1 else None
+
+
 def _same_number(left: Any, right: Any) -> bool:
     if left is None and right is None:
         return True
@@ -79,7 +96,7 @@ def build_staging_rows(
         name = row.get("name")
         bundesland = row.get("bundesland")
         hebesatz_b = row.get("hebesatz_b")
-        existing_row = existing.get(name) if name else None
+        existing_row = find_existing(existing, name)
 
         if not name:
             errors.append("Gemeindename fehlt.")
@@ -130,7 +147,8 @@ def build_staging_rows(
             "errors": errors,
             "warnings": warnings,
             "existing_snapshot": existing_row,
-            "name": name,
+            # Bei Treffer den DB-Namen behalten, sonst benennt die Freigabe die Gemeinde um.
+            "name": existing_row["name"] if existing_row else name,
             "bundesland": bundesland,
             "kreis": row.get("kreis"),
             "hebesatz_a": row.get("hebesatz_a"),
