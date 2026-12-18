@@ -19,6 +19,7 @@ import io
 import os
 import re
 import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -26,6 +27,8 @@ import httpx
 from import_staging import build_staging_rows, fetch_existing_municipalities, stage_import_run
 
 REGIONAL_API = "https://www.regionalstatistik.de/genesisws/rest/2020"
+RETRY_ATTEMPTS = 3
+RETRY_WAIT_SECONDS = 60
 TABLE = "71231-01-03-5"
 SUPABASE_URL = os.environ.get("NEXT_PUBLIC_SUPABASE_URL", "")
 SUPABASE_SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
@@ -215,12 +218,23 @@ def fetch_state(bundesland: str, jahr: int = 2024):
         "language": "de",
     }
 
-    resp = httpx.post(
-        f"{REGIONAL_API}/data/tablefile",
-        data=params,
-        headers={"username": GENESIS_USER, "password": GENESIS_PASS},
-        timeout=120.0,
-    )
+    # 3 Versuche: GENESIS antwortet gelegentlich kurz mit 503 (Ausfall am 15.12.2026).
+    for versuch in range(1, RETRY_ATTEMPTS + 1):
+        try:
+            resp = httpx.post(
+                f"{REGIONAL_API}/data/tablefile",
+                data=params,
+                headers={"username": GENESIS_USER, "password": GENESIS_PASS},
+                timeout=120.0,
+            )
+            if resp.status_code < 500 or versuch == RETRY_ATTEMPTS:
+                break
+            print(f"  GENESIS HTTP {resp.status_code}, Versuch {versuch}/{RETRY_ATTEMPTS}")
+        except httpx.TransportError as e:
+            if versuch == RETRY_ATTEMPTS:
+                raise
+            print(f"  GENESIS nicht erreichbar ({e}), Versuch {versuch}/{RETRY_ATTEMPTS}")
+        time.sleep(RETRY_WAIT_SECONDS)
     resp.raise_for_status()
 
     ct = resp.headers.get("content-type", "")
