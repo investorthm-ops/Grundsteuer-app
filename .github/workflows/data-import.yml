@@ -52,7 +52,7 @@ jobs:
           python scripts/genesis_import.py "${FLAGS[@]}"
 
   scraper-ihk:
-    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.skip_ihk }}
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.skip_ihk }}
     name: IHK-Hessen-Scraper
     runs-on: ubuntu-latest
     steps:
@@ -73,7 +73,7 @@ jobs:
           python scripts/ihk_hessen_scraper.py "${FLAGS[@]}"
 
   scraper-bdst:
-    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.skip_bdst }}
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.skip_bdst }}
     name: BdSt-NRW-Scraper
     runs-on: ubuntu-latest
     steps:
