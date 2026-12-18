@@ -24,7 +24,7 @@ import zipfile
 from pathlib import Path
 
 import httpx
-from import_staging import build_staging_rows, fetch_existing_municipalities, stage_import_run
+from import_staging import build_staging_rows, fetch_existing_municipalities, find_existing, stage_import_run
 
 REGIONAL_API = "https://www.regionalstatistik.de/genesisws/rest/2020"
 RETRY_ATTEMPTS = 3
@@ -279,7 +279,7 @@ def stage_to_import_pipeline(rows, bundesland: str, jahr: int):
     filtered = []
     skipped = 0
     for r in rows:
-        old = existing.get(r["name"], {}).get("datenstand", "")
+        old = (find_existing(existing, r["name"]) or {}).get("datenstand", "")
         if old > import_datenstand:
             skipped += 1
         else:
